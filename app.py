@@ -1,8 +1,7 @@
-from flask import Flask, render_template, request, redirect, url_for
+from flask import Flask, render_template, request, redirect, url_for, jsonify
 from flask_pymongo import PyMongo
 from bson.objectid import ObjectId
 from dotenv import load_dotenv
-import certifi
 import os
 
 # Load env vars
@@ -12,9 +11,7 @@ app = Flask(__name__)
 app.config["MONGO_URI"] = os.getenv("MONGO_URI")
 app.secret_key = os.getenv("SECRET_KEY")
 
-# Use certifi CA bundle explicitly for cross-platform TLS reliability
-# (notably fixes common macOS certificate verification failures).
-mongo = PyMongo(app, tlsCAFile=certifi.where())
+mongo = PyMongo(app)
 
 # Home page -> list students
 @app.route('/')
@@ -52,6 +49,20 @@ def update_student(student_id):
         return redirect(url_for('index'))
     return render_template('update_student.html', student=student)
 
+# Health check endpoint for CI/CD deployment verification
+@app.route('/health', methods=['GET'])
+def health():
+    try:
+        mongo.db.command("ping")
+        return jsonify({
+            "status": "healthy",
+            "database": "connected"
+        }), 200
+    except Exception:
+        return jsonify({
+            "status": "unhealthy",
+            "database": "unavailable"
+        }), 503
 
 # Delete student
 @app.route('/delete/<student_id>')
@@ -60,6 +71,6 @@ def delete_student(student_id):
     return redirect(url_for('index'))
 
 if __name__ == '__main__':
-    app.run(host="0.0.0.0", debug=True, port=5000)
+    app.run(host="0.0.0.0", debug=False, port=5000)
 
 
