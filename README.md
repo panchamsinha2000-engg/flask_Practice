@@ -1,46 +1,158 @@
-# Student Registration System
+# Student Registration System – CI/CD with AWS
 
-A simple **Flask** web application to manage student records with **MongoDB** as the backend database. Users can **add, view, update, and delete** student details.
+A Flask-based Student Registration System that allows users to manage student records using MongoDB. This project also implements an automated CI/CD pipeline using **GitHub Actions, Docker, Amazon ECR, Amazon EC2, and AWS Systems Manager (SSM)**.
 
----
+The pipeline automatically tests, builds, publishes, deploys, and verifies the application whenever code is pushed to the `main` branch.
 
-## Features
+## Application Features
 
-* List all students on the home page
-* Add a new student
-* Update existing student details
-* Delete a student with confirmation
-* Simple and responsive UI using Bootstrap
+- List all students on the home page.
+- Add new student records.
+- Update existing student details.
+- Delete student records with confirmation.
+- Responsive UI using Bootstrap 5.
+- MongoDB Atlas integration.
 
----
+## Technology Stack
 
-## Tech Stack
+| Component | Technology |
+|---|---|
+| Backend | Python, Flask |
+| Database | MongoDB Atlas |
+| Frontend | HTML, Jinja2, Bootstrap 5 |
+| Testing | Pytest |
+| Containerization | Docker |
+| Source Control | Git, GitHub |
+| CI/CD | GitHub Actions |
+| Container Registry | Amazon ECR |
+| Deployment | Amazon EC2 |
+| Remote Execution | AWS Systems Manager (SSM) |
+| Secrets Management | AWS Systems Manager Parameter Store |
+| Notifications | Gmail SMTP |
 
-* **Backend:** Python, Flask
-* **Database:** MongoDB (via Flask-PyMongo)
-* **Frontend:** HTML, Jinja2 templates, Bootstrap 5
-* **Environment Variables:** Managed via `.env` file
+## CI/CD Architecture
 
----
+### Pipeline Flow
 
-## Setup Instructions
+1. Developer pushes code to the GitHub `main` branch.
+2. GitHub Actions automatically triggers the workflow.
+3. Python dependencies are installed.
+4. Pytest executes the application test cases.
+5. Docker builds the application image using the Git commit SHA as its tag.
+6. The image is pushed to Amazon ECR.
+7. GitHub Actions authenticates to AWS using OpenID Connect (OIDC).
+8. The deployment job uses AWS Systems Manager to execute deployment commands on EC2.
+9. EC2 retrieves application secrets from AWS Systems Manager Parameter Store.
+10. EC2 authenticates with ECR, pulls the latest image, and starts the application container.
+11. The deployment job verifies the application's `/health` endpoint.
+12. A notification job sends a success or failure email through Gmail SMTP.
+
+### GitHub Actions Jobs
+
+**1. build-and-push**
+
+- Checks out the source code.
+- Sets up Python 3.12.
+- Installs project dependencies and pytest.
+- Runs `pytest -v test_app.py`.
+- Builds the Docker image.
+- Tags the image using the Git commit SHA.
+- Pushes the image to Amazon ECR.
+
+**2. deploy-to-ec2**
+
+- Runs only after successful image build and push.
+- Authenticates to AWS using GitHub OIDC.
+- Invokes AWS Systems Manager Run Command.
+- Retrieves MongoDB URI and application secret from Parameter Store.
+- Pulls the new Docker image from ECR.
+- Starts the `flask-student-app` container with the restart policy `unless-stopped`.
+- Maps EC2 port `8081` to application port `5000`.
+- Performs an HTTP health check and fails deployment if the application does not become healthy.
+
+**3. send-email-notification**
+
+- Runs after the build and deployment jobs, including when either fails.
+- Sends a success notification when both upstream jobs succeed.
+- Sends a failure notification when the build or deployment fails.
+- Uses Gmail SMTP with GitHub repository secrets.
+
+## AWS Configuration
+
+The project uses the following AWS services:
+
+| AWS Service | Purpose |
+|---|---|
+| IAM OIDC Provider | Secure authentication from GitHub Actions |
+| IAM Role | Grants GitHub Actions permission to access AWS |
+| Amazon ECR | Stores Docker images |
+| Amazon EC2 | Hosts the Flask application |
+| AWS Systems Manager | Executes deployment commands remotely |
+| Parameter Store | Stores application secrets securely |
+
+### Amazon ECR Repository
+
+`948218213047.dkr.ecr.ap-south-1.amazonaws.com/flask-cicd-demo`
+
+Docker images are tagged with their corresponding Git commit SHA to maintain traceability between source code and deployed versions.
+
+### Application Secrets
+
+The application uses AWS Systems Manager Parameter Store SecureString parameters:
+
+- `/flask-cicd/student/MONGO_URI`
+- `/flask-cicd/student/SECRET_KEY`
+
+GitHub repository secrets used for email notifications:
+
+- `MAIL_USERNAME`
+- `MAIL_PASSWORD`
+- `MAIL_TO`
+
+**Important:** Actual credentials, passwords, MongoDB connection strings, and secret values are not stored in the Git repository.
+
+## Health Check
+
+The application exposes a health endpoint:
+
+`/health`
+
+A successful response returns HTTP 200:
+
+```json
+{
+  "status": "healthy",
+  "database": "connected"
+}
+```
+
+The deployment workflow uses this endpoint as a deployment verification gate.
+
+## Local Setup Instructions
 
 ### 1. Clone the repository
 
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
+git clone https://github.com/panchamsinha2000-engg/flask_Practice.git
+cd flask_Practice
 ```
 
 ### 2. Create and activate a virtual environment
 
 ```bash
-python -m venv venv
-# Activate venv
-# Windows:
-venv\Scripts\activate
-# Linux / Mac:
-source venv/bin/activate
+python -m venv .venv
+```
+
+Linux / macOS:
+
+```bash
+source .venv/bin/activate
+```
+
+Windows:
+
+```bash
+.venv\Scripts\activate
 ```
 
 ### 3. Install dependencies
@@ -49,23 +161,16 @@ source venv/bin/activate
 pip install -r requirements.txt
 ```
 
-**`requirements.txt` example:**
-
-```
-Flask
-Flask-PyMongo
-python-dotenv
-bson
-```
-
 ### 4. Configure environment variables
 
 Create a `.env` file in the project root:
 
-```
+```env
 MONGO_URI=<your-mongodb-connection-string>
 SECRET_KEY=<your-secret-key>
 ```
+
+Do not commit the `.env` file to GitHub.
 
 ### 5. Run the application
 
@@ -73,62 +178,87 @@ SECRET_KEY=<your-secret-key>
 python app.py
 ```
 
-Open your browser at: [http://localhost:8000](http://localhost:8000)
+Open the application at:
 
----
+`http://localhost:5000`
+
+### 6. Run tests
+
+```bash
+pytest -v test_app.py
+```
+
+## Docker Usage
+
+Build the Docker image:
+
+```bash
+docker build -t flask-student-app:1.0 .
+```
+
+Run the container:
+
+```bash
+docker run -d \
+  --name flask-student-app \
+  -p 5001:5000 \
+  flask-student-app:1.0
+```
+
+Verify the application:
+
+```bash
+curl http://localhost:5001/health
+```
 
 ## Project Structure
 
-```
-project/
+```text
+flask_Practice/
+│
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml
 │
 ├── templates/
 │   ├── base.html
 │   ├── index.html
 │   ├── add_student.html
-│   ├── update_student.html
+│   └── update_student.html
 │
 ├── app.py
+├── test_app.py
 ├── requirements.txt
-└── .env
+├── Dockerfile
+├── .dockerignore
+├── .gitignore
+└── README.md
 ```
 
----
+## CI/CD Validation and Evidence
 
-## Screenshots
+The pipeline was validated through both successful and intentional failure scenarios.
 
-**Home Page**
-Lists all students with Edit/Delete buttons.
-- <img width="1902" height="607" alt="image" src="https://github.com/user-attachments/assets/a58a6a6d-4978-4769-8074-232e4d31e69d" />
+**Successful pipeline execution**
 
+- Automated tests passed.
+- Docker image was built and pushed to ECR.
+- EC2 deployment completed.
+- Application health check returned HTTP 200.
+- Success notification was received by email.
 
-**Add Student**
-Form to add a new student.
-- <img width="1897" height="801" alt="image" src="https://github.com/user-attachments/assets/d65d25c3-ebb5-410a-adb1-e130ad7c5878" />
+**Intentional failure scenario**
 
+- An expected HTTP status in a test case was deliberately changed to produce a test failure.
+- GitHub Actions correctly marked the build job as failed.
+- Deployment was skipped.
+- Failure notification was successfully delivered by email.
+- The original test was restored and the pipeline was executed successfully again.
 
-**Update Student**
-Form pre-filled with student details.
-- <img width="1905" height="897" alt="image" src="https://github.com/user-attachments/assets/04febf01-879f-431f-ab07-abcfb993acf1" />
+## Repository
 
-
-
----
-
-## Notes
-
-* Make sure MongoDB is running and accessible via the URI in `.env`
-* Delete action includes a confirmation page to prevent accidental deletion
-* Uses `ObjectId` from `bson` to work with MongoDB document IDs
-* If you use MongoDB Atlas on macOS, install dependencies again (`pip install -r requirements.txt`). This project now uses `certifi` CA bundle explicitly to avoid common TLS certificate verification failures with `pymongo`.
-
----
+GitHub: https://github.com/panchamsinha2000-engg/flask_Practice
 
 ## License
 
 MIT License
-
----
-
-
-
