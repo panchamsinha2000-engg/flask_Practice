@@ -248,3 +248,79 @@ jobs:
 
           echo "Timed out waiting for EC2 deployment."
           exit 1
+
+  # JOB 3: Send pipeline result notification through Gmail
+  send-email-notification:
+    name: Send Email Notification
+    runs-on: ubuntu-latest
+    needs:
+      - build-and-push
+      - deploy-to-ec2
+    if: always()
+
+    env:
+      BUILD_RESULT: ${{ needs.build-and-push.result }}
+      DEPLOY_RESULT: ${{ needs.deploy-to-ec2.result }}
+      MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+      MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+      MAIL_TO: ${{ secrets.MAIL_TO }}
+
+    steps:
+      - name: Send success or failure email
+        run: |
+          python <<'PY'
+          import os
+          import smtplib
+          from email.message import EmailMessage
+
+          build = os.environ["BUILD_RESULT"]
+          deploy = os.environ["DEPLOY_RESULT"]
+
+          success = build == "success" and deploy == "success"
+          status = "SUCCESS" if success else "FAILURE"
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          run_id = os.environ["GITHUB_RUN_ID"]
+          commit = os.environ["GITHUB_SHA"]
+          branch = os.environ["GITHUB_REF_NAME"]
+          actor = os.environ["GITHUB_ACTOR"]
+
+          run_url = (
+              f"https://github.com/{repo}/actions/runs/{run_id}"
+          )
+
+          message = EmailMessage()
+          message["From"] = os.environ["MAIL_USERNAME"]
+          message["To"] = os.environ["MAIL_TO"]
+          message["Subject"] = (
+              f"Flask CI/CD Pipeline - {status}"
+          )
+
+          message.set_content(f"""
+          Flask CI/CD Pipeline Notification
+
+          Overall Status: {status}
+
+          Repository: {repo}
+          Branch: {branch}
+          Commit: {commit}
+          Triggered by: {actor}
+
+          Build and Push Job: {build}
+          EC2 Deployment Job: {deploy}
+
+          GitHub Actions Run:
+          {run_url}
+
+          This is an automated notification from GitHub Actions.
+          """)
+
+          with smtplib.SMTP_SSL("smtp.gmail.com", 465) as smtp:
+              smtp.login(
+                  os.environ["MAIL_USERNAME"],
+                  os.environ["MAIL_PASSWORD"]
+              )
+              smtp.send_message(message)
+
+          print(f"{status} email notification sent successfully.")
+          PY
